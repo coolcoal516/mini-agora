@@ -1,0 +1,14 @@
+{
+  "name": "mini-agora",
+  "version": "0.1.0",
+  "description": "Windows local single-window multi-agent group chat orchestrator",
+  "type": "module",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  }
+}
