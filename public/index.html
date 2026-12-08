@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini-Agora · 本地多 Agent 群聊调度台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <div>
+            <div class="brand-title">Mini-Agora</div>
+            <div class="brand-sub">本地多 Agent 接力调度台</div>
+          </div>
+        </div>
+        <button id="btn-health" class="icon-pill" title="查看本地驱动健康状态">驱动检测</button>
+      </div>
+
+      <div id="health-banner" class="health-banner hidden"></div>
+
+      <div class="sidebar-section-bar">
+        <span class="section-label">项目与群聊</span>
+        <button id="btn-new-project" class="btn-ghost-sm">+ 新建项目</button>
+      </div>
+
+      <div id="project-tree" class="project-tree"></div>
+
+      <div class="sidebar-footer">
+        <button id="btn-open-roles" class="btn-secondary full-width">
+          成员角色模板管理 (<span id="role-count">0</span>)
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <main class="main-col">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="room-heading-row">
+            <h1 id="room-title" class="room-title">请选择或新建群聊</h1>
+            <button id="btn-edit-room" class="btn-ghost-sm" title="编辑群聊名称与工作目录">设置目录</button>
+            <button id="btn-reset-sessions" class="btn-ghost-sm" title="重置本群各成员原生会话记忆（慎用）">重置记忆</button>
+          </div>
+          <div class="workspace-row">
+            <span class="ws-label">工作目录:</span>
+            <code id="room-workspace" class="ws-path">未绑定（点击“设置目录”绑定项目文件夹）</code>
+            <span id="git-badge" class="badge badge-muted hidden"></span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div id="run-status-pill" class="status-pill status-idle">
+            <span class="status-dot"></span>
+            <span id="run-status-text">待命 · 0 消耗</span>
+          </div>
+          <div class="relay-counter" title="当前指令剩余自动接力轮数">
+            剩余接力 <strong id="relay-counter-val">4/4</strong>
+          </div>
+          <button id="btn-stop-all" class="btn-danger" title="立即强杀子进程树并清空接力队列">
+            全部停止
+          </button>
+        </div>
+      </header>
+
+      <!-- Session Quick Bar (member native sessions & takeover) -->
+      <div id="sessions-bar" class="sessions-bar hidden"></div>
+
+      <!-- Chat Feed -->
+      <section id="chat-feed" class="chat-feed">
+        <div class="empty-state">
+          <div class="empty-title">准备就绪</div>
+          <p>绑定一个工作目录后，发送需求或拖入参考图即可开始自动接力协作。</p>
+        </div>
+      </section>
+
+      <!-- Composer Bottom Bar -->
+      <footer id="composer-wrap" class="composer-wrap">
+        <div class="composer-toolbar">
+          <div class="mention-bar" id="mention-bar"></div>
+          <div class="composer-controls">
+            <label class="relay-input-label" title="本次用户指令允许的最多自动接力轮数">
+              最大接力
+              <input id="input-max-relays" type="number" min="1" max="20" value="4" />
+              轮
+            </label>
+            <label class="btn-ghost-sm upload-btn">
+              + 图片
+              <input id="file-input" type="file" accept="image/*" multiple hidden />
+            </label>
+          </div>
+        </div>
+
+        <div id="pending-images" class="pending-images hidden"></div>
+
+        <div class="composer-input-row">
+          <textarea
+            id="composer-textarea"
+            rows="2"
+            placeholder="输入需求或 @角色 点名（支持拖拽/粘贴图片；Enter 发送，Shift+Enter 换行；运行中发送可直接插话）"
+          ></textarea>
+          <button id="btn-send" class="btn-primary">发送</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Role Management Drawer -->
+  <div id="roles-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2>成员角色模板管理</h2>
+        <button class="btn-ghost-sm" data-close-modal="roles-modal">关闭</button>
+      </div>
+      <div class="roles-layout">
+        <div class="roles-list-col">
+          <div class="roles-list-head">
+            <span>已配置角色</span>
+            <button id="btn-new-role" class="btn-primary-sm">+ 新增角色</button>
+          </div>
+          <div id="roles-list" class="roles-list"></div>
+        </div>
+        <form id="role-form" class="role-form">
+          <input type="hidden" id="rf-id" />
+          <div class="form-grid-2">
+            <label>
+              角色名称
+              <input id="rf-name" type="text" required placeholder="例如：Codex 建模工程师" />
+            </label>
+            <label>
+              @Slug（唯一标识）
+              <input id="rf-slug" type="text" required placeholder="例如：codex" />
+            </label>
+          </div>
+          <div class="form-grid-2">
+            <label>
+              职责副标题
+              <input id="rf-title" type="text" placeholder="例如：Blender 脚本与常规实现" />
+            </label>
+            <label>
+              头像色标
+              <input id="rf-color" type="color" value="#0f766e" />
+            </label>
+          </div>
+          <div class="form-grid-3">
+            <label>
+              本地驱动
+              <select id="rf-driver">
+                <option value="codex-local">codex-local</option>
+                <option value="agy-local">agy-local</option>
+              </select>
+            </label>
+            <label>
+              锁定模型（留空走默认）
+              <input id="rf-model" type="text" placeholder="如 gpt-6.2-sol / Gemini 4 Neon" />
+            </label>
+            <label>
+              思考深度
+              <select id="rf-effort">
+                <option value="">默认</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-grid-2">
+            <label>
+              目录权限模式
+              <select id="rf-permission">
+                <option value="workspace-write">workspace-write（工作区读写）</option>
+                <option value="skip-permissions">skip-permissions（agy 自动放行）</option>
+                <option value="auto">auto（agy 自动/沙箱）</option>
+                <option value="read-only">read-only（只读审查）</option>
+                <option value="danger-full-access">danger-full-access（完全放开）</option>
+              </select>
+            </label>
+            <div class="checkbox-stack">
+              <label class="checkbox-row">
+                <input id="rf-auto-handoff" type="checkbox" checked />
+                <span>允许被其他成员 HANDOFF 自动唤醒（稀缺模型请取消勾选）</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="rf-enabled" type="checkbox" checked />
+                <span>启用该角色</span>
+              </label>
+            </div>
+          </div>
+          <label>
+            角色职责 Prompt（仅首轮初始化注入，后续复用原生上下文）
+            <textarea id="rf-prompt" rows="4" placeholder="描述该角色的职责、产出规范与验收侧重点..."></textarea>
+          </label>
+          <div class="form-actions">
+            <button type="button" id="btn-delete-role" class="btn-danger-outline hidden">删除角色</button>
+            <div class="spacer"></div>
+            <button type="submit" class="btn-primary">保存角色</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project / Room Modal -->
+  <div id="entity-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="entity-modal-title">新建</h2>
+        <button class="btn-ghost-sm" data-close-modal="entity-modal">关闭</button>
+      </div>
+      <form id="entity-form" class="role-form">
+        <label>
+          <span id="ef-name-label">名称</span>
+          <input id="ef-name" type="text" required />
+        </label>
+        <label>
+          绑定工作目录（绝对路径，推荐已 git init）
+          <input id="ef-workspace" type="text" placeholder="例如：D:\CS2Assets\ModernTower" />
+          <span id="ef-dir-check" class="hint-line"></span>
+        </label>
+        <label id="ef-relays-wrap" class="hidden">
+          默认最大自动接力轮数
+          <input id="ef-relays" type="number" min="1" max="20" value="4" />
+        </label>
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="button" class="btn-secondary" data-close-modal="entity-modal">取消</button>
+          <button type="submit" class="btn-primary">确认</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Health Modal -->
+  <div id="health-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2>本地 CLI 驱动环境检测</h2>
+        <button class="btn-ghost-sm" data-close-modal="health-modal">关闭</button>
+      </div>
+      <div id="health-modal-body" class="health-detail"></div>
+      <div class="form-actions">
+        <div class="spacer"></div>
+        <button id="btn-recheck-health" class="btn-primary">重新检测</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox & Side-by-Side Compare -->
+  <div id="lightbox" class="lightbox hidden">
+    <div class="lightbox-bar">
+      <div id="lightbox-title" class="lightbox-title">图片预览</div>
+      <div class="lightbox-actions">
+        <button id="btn-lb-compare" class="btn-ghost-light">加入并排对比</button>
+        <button id="btn-lb-clear-compare" class="btn-ghost-light hidden">退出对比</button>
+        <button id="btn-lb-close" class="btn-ghost-light">关闭 (Esc)</button>
+      </div>
+    </div>
+    <div id="lightbox-stage" class="lightbox-stage"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
